@@ -1,4 +1,4 @@
-package persistence;
+package com.PaymentKit.config.persistence;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 

@@ -1,9 +1,9 @@
-package core;
+package com.PaymentKit.config.core;
 
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import persistence.PaymentProvider;
+import com.PaymentKit.config.persistence.PaymentProvider;
 
 import java.math.BigDecimal;
 

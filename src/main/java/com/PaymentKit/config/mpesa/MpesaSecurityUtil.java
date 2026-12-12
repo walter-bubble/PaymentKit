@@ -1,4 +1,4 @@
-package mpesa;
+package com.PaymentKit.config.mpesa;
 
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.springframework.core.io.Resource;

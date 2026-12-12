@@ -1,8 +1,8 @@
-package core;
+package com.PaymentKit.config.core;
 
-import persistence.PaymentProvider;
-import persistence.TransactionStatus;
-import persistence.TransactionType;
+import com.PaymentKit.config.persistence.PaymentProvider;
+import com.PaymentKit.config.persistence.TransactionStatus;
+import com.PaymentKit.config.persistence.TransactionType;
 
 import java.math.BigDecimal;
 

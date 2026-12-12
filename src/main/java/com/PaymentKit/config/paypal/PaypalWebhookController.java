@@ -1,8 +1,7 @@
-package paypal;
+package com.PaymentKit.config.paypal;
 
 
-import core.PaymentEvent;
-import lombok.RequiredArgsConstructor;
+import com.PaymentKit.config.core.PaymentEvent;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.ApplicationEventPublisher;
@@ -12,9 +11,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import persistence.PaymentTransaction;
-import persistence.PaymentTransactionRepository;
-import persistence.TransactionStatus;
+import com.PaymentKit.config.persistence.PaymentTransaction;
+import com.PaymentKit.config.persistence.PaymentTransactionRepository;
+import com.PaymentKit.config.persistence.TransactionStatus;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 

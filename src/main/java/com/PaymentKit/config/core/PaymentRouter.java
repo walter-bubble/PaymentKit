@@ -1,9 +1,9 @@
-package core;
+package com.PaymentKit.config.core;
 
 import jakarta.validation.Valid;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
-import persistence.PaymentProvider;
+import com.PaymentKit.config.persistence.PaymentProvider;
 
 import java.util.List;
 import java.util.Map;

@@ -1,8 +1,8 @@
-package core;
+package com.PaymentKit.config.core;
 
 import lombok.Builder;
-import persistence.PaymentProvider;
-import persistence.TransactionStatus;
+import com.PaymentKit.config.persistence.PaymentProvider;
+import com.PaymentKit.config.persistence.TransactionStatus;
 
 import java.math.BigDecimal;
 @Builder

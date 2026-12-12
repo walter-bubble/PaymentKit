@@ -1,4 +1,4 @@
-package core;
+package com.PaymentKit.config.core;
 
 import java.math.BigDecimal;
 

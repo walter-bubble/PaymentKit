@@ -1,4 +1,4 @@
-package config;
+package com.PaymentKit.config;
 
 import com.github.benmanes.caffeine.cache.Caffeine;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -17,8 +17,8 @@ import java.time.Duration;
 @EnableCaching
 @EnableConfigurationProperties(PaymentKitProperties.class)
 @ComponentScan(basePackages = "com.PaymentKit")
-@EntityScan(basePackages = "com.PaymentKit.persistence")
-@EnableJpaRepositories(basePackages = "com.PaymentKit.persistence")
+@EntityScan(basePackages = "com.PaymentKit.config.persistence")
+@EnableJpaRepositories(basePackages = "com.PaymentKit.config.persistence")
 public class PaymentKitAutoConfiguration {
 
     /**

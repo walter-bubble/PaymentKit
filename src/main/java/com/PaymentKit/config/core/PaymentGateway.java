@@ -1,6 +1,6 @@
-package core;
+package com.PaymentKit.config.core;
 
-import persistence.PaymentProvider;
+import com.PaymentKit.config.persistence.PaymentProvider;
 
 public interface PaymentGateway {
     PaymentProvider getProvider();

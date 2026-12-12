@@ -1,6 +1,6 @@
-package mpesa;
+package com.PaymentKit.config.mpesa;
 
-import config.PaymentKitProperties;
+import com.PaymentKit.config.PaymentKitProperties;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.cache.annotation.Cacheable;
 import lombok.extern.slf4j.Slf4j;

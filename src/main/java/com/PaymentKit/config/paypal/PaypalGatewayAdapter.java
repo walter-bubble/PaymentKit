@@ -1,7 +1,8 @@
-package paypal;
+package com.PaymentKit.config.paypal;
 
-import config.PaymentKitProperties;
-import core.*;
+import com.PaymentKit.config.PaymentKitProperties;
+import com.PaymentKit.config.core.*;
+import com.PaymentKit.config.persistence.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpHeaders;
@@ -9,7 +10,6 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
-import persistence.*;
 import tools.jackson.databind.JsonNode;
 
 import java.math.RoundingMode;

@@ -1,5 +1,5 @@
-package paypal;
-import config.PaymentKitProperties;
+package com.PaymentKit.config.paypal;
+import com.PaymentKit.config.PaymentKitProperties;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.cache.annotation.Cacheable;

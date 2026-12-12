@@ -1,14 +1,17 @@
-package mpesa;
-import config.PaymentKitProperties;
-import core.*;
-import persistence.*;
+package com.PaymentKit.config.mpesa;
+import com.PaymentKit.config.PaymentKitProperties;
+import com.PaymentKit.config.core.*;
+import com.PaymentKit.config.persistence.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.math.RoundingMode;
 import java.util.Map;
@@ -23,13 +26,15 @@ public class MpesaGatewayAdapter  implements PaymentGateway {
     private final MpesaSecurityUtil securityUtil;
     private final PaymentTransactionRepository repository;
     private final RestClient restClient;
+    private final ApplicationEventPublisher eventPublisher;
 
-    public MpesaGatewayAdapter(PaymentKitProperties properties, MpesaTokenService tokenService, MpesaSecurityUtil securityUtil, PaymentTransactionRepository repository, RestClient.Builder restClientBuilder) {
+    public MpesaGatewayAdapter(PaymentKitProperties properties, MpesaTokenService tokenService, MpesaSecurityUtil securityUtil, PaymentTransactionRepository repository, RestClient.Builder restClientBuilder, ApplicationEventPublisher eventPublisher) {
         this.properties = properties;
         this.tokenService = tokenService;
         this.securityUtil = securityUtil;
         this.repository = repository;
         this.restClient = restClientBuilder.build();
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -53,6 +58,13 @@ public class MpesaGatewayAdapter  implements PaymentGateway {
         String password = securityUtil.generateStkPassword(mpesa.getStkShortCode(), mpesa.getStkPasskey(), timestamp);
         int wholeAmount = request.amount().setScale(0, RoundingMode.HALF_UP).intValue();
 
+        String shortAccountRef = request.referenceId().length() > 12
+                ? request.referenceId().substring(0, 12)
+                : request.referenceId();
+        String shortDesc = (request.description() != null && !request.description().isBlank())
+                ? (request.description().length() > 13 ? request.description().substring(0, 13) : request.description())
+                : "RentPayment";
+
         PaymentTransaction tx = PaymentTransaction.builder()
                 .referenceId(request.referenceId())
                 .provider(PaymentProvider.MPESA)
@@ -60,7 +72,7 @@ public class MpesaGatewayAdapter  implements PaymentGateway {
                 .status(TransactionStatus.PENDING)
                 .amount(request.amount())
                 .currency("KES")
-                .accountReference(phone)
+                .accountReference(shortAccountRef)
                 .build();
         repository.save(tx);
 
@@ -74,8 +86,8 @@ public class MpesaGatewayAdapter  implements PaymentGateway {
                 Map.entry("PartyB", mpesa.getStkShortCode()),
                 Map.entry("PhoneNumber", phone),
                 Map.entry("CallBackURL", mpesa.getStkCallbackUrl()),
-                Map.entry("AccountReference", request.referenceId()),
-                Map.entry("TransactionDesc", request.description() != null ? request.description() : "Payment")
+                Map.entry("AccountReference", shortAccountRef),
+                Map.entry("TransactionDesc", shortDesc)
         );
 
         Map<?, ?> response = postToDaraja("/mpesa/stkpush/v1/processrequest", payload);
@@ -183,27 +195,72 @@ public class MpesaGatewayAdapter  implements PaymentGateway {
         Map<?, ?> response = postToDaraja("/mpesa/reversal/v1/request", payload);
         reversalTx.setProviderCheckoutId(String.valueOf(response.get("ConversationID")));
         repository.save(reversalTx);
-
         return mapToResponse(reversalTx, "NONE", "M-Pesa reversal request submitted for receipt " + originalTx.getProviderReceiptNumber());
     }
 
     //4. TRANSACTION STATUS QUERY (Active Verification)
     @Override
+    @Transactional
     public PaymentResponse checkStatus(String referenceId) {
         PaymentTransaction tx = repository.findByReferenceId(referenceId)
                 .orElseThrow(() -> new IllegalArgumentException("Transaction not found: " + referenceId));
-
-        // If already finalized via webhook, return local ledger status immediately
         if (tx.getStatus() == TransactionStatus.COMPLETED || tx.getStatus() == TransactionStatus.FAILED) {
-            return mapToResponse(tx, "NONE", "Retrieved finalized status from ledger");
+            return mapToResponse(tx, "NONE", tx.getFailureReason() != null ? tx.getFailureReason() : "Retrieved finalized status from ledger");
         }
-
-        // Otherwise, trigger an active Daraja Transaction Status Query if we have a receipt or checkout ID
+        var mpesa = properties.getMpesa();
+// <--- ADDED: Active STK Push Query (/mpesa/stkpushquery/v1/query) to recover lost/delayed callbacks
+        if (tx.getType() == TransactionType.STK_PUSH && tx.getProviderCheckoutId() != null) {
+            String timestamp = securityUtil.generateTimestamp();
+            String password = securityUtil.generateStkPassword(mpesa.getStkShortCode(), mpesa.getStkPasskey(), timestamp);
+            Map<String, Object> queryPayload = Map.of(
+                    "BusinessShortCode", mpesa.getStkShortCode(),
+                    "Password", password,
+                    "Timestamp", timestamp,
+                    "CheckoutRequestID", tx.getProviderCheckoutId()
+            );
+            try {
+                Map queryResponse = postToDaraja("/mpesa/stkpushquery/v1/query", queryPayload);
+                String resultCode = String.valueOf(queryResponse.get("ResultCode"));
+                String resultDesc = String.valueOf(queryResponse.get("ResultDesc"));
+                if ("0".equals(resultCode)) {
+                    tx.setStatus(TransactionStatus.COMPLETED);
+                    repository.save(tx);
+                    eventPublisher.publishEvent(new PaymentEvent(
+                            tx.getReferenceId(),
+                            tx.getProvider(),
+                            tx.getType(),
+                            tx.getStatus(),
+                            tx.getAmount(),
+                            tx.getCurrency(),
+                            tx.getAccountReference(),
+                            tx.getProviderReceiptNumber(),
+                            null
+                    ));
+                } else if (!"null".equals(resultCode)) {
+                    tx.setStatus(TransactionStatus.FAILED);
+                    tx.setFailureReason(resultDesc);
+                    repository.save(tx);
+                    // <--- ADDED: Publish FAILED event
+                    eventPublisher.publishEvent(new PaymentEvent(
+                            tx.getReferenceId(),
+                            tx.getProvider(),
+                            tx.getType(),
+                            tx.getStatus(),
+                            tx.getAmount(),
+                            tx.getCurrency(),
+                            tx.getAccountReference(),
+                            null,
+                            resultDesc
+                    ));
+                }
+            } catch (Exception ex) {
+                log.warn("STK Query still pending or unavailable for {}: {}", referenceId, ex.getMessage());
+            }
+            return mapToResponse(tx, "NONE", tx.getFailureReason() != null ? tx.getFailureReason() : "Transaction is currently " + tx.getStatus());
+        }
         if (tx.getProviderReceiptNumber() != null) {
-            var mpesa = properties.getMpesa();
             String securityCredential = securityUtil.generateSecurityCredential(
                     mpesa.getInitiatorPassword(), mpesa.getCertificatePath());
-
             Map<String, Object> payload = Map.ofEntries(
                     Map.entry("Initiator", mpesa.getInitiatorName()),
                     Map.entry("SecurityCredential", securityCredential),
@@ -211,31 +268,38 @@ public class MpesaGatewayAdapter  implements PaymentGateway {
                     Map.entry("TransactionID", tx.getProviderReceiptNumber()),
                     Map.entry("OriginatorConversationID", tx.getReferenceId()),
                     Map.entry("PartyA", mpesa.getStkShortCode()),
-                    Map.entry("IdentifierType", "4"), // 4 = Organization Shortcode
+                    Map.entry("IdentifierType", "4"),
                     Map.entry("ResultURL", mpesa.getResultUrl()),
                     Map.entry("QueueTimeOutURL", mpesa.getQueueTimeoutUrl()),
                     Map.entry("Remarks", "StatusCheck"),
                     Map.entry("Occasion", "")
             );
+// <--- CHANGED: Removed /com/PaymentKit/config prefix
             postToDaraja("/mpesa/transactionstatus/v1/query", payload);
         }
         return mapToResponse(tx, "NONE", "Transaction is currently " + tx.getStatus());
     }
-    //Helper Methods
+    // Helper Methods
     private Map postToDaraja(String endpoint, Map<String, Object> payload) {
         String token = tokenService.getAccessToken();
         String url = properties.getMpesa().getBaseUrl() + endpoint;
         log.debug("Calling Daraja endpoint: {}", url);
-        return restClient.post()
-                .uri(url)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(payload)
-                .retrieve()
-                .body(Map.class);
+        try { // <--- ADDED: Catch Daraja HTTP & network errors cleanly
+            return restClient.post()
+                    .uri(url)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(payload)
+                    .retrieve()
+                    .body(Map.class);
+        } catch (RestClientResponseException ex) {
+            log.error("Daraja HTTP {} error at {}: {}", ex.getStatusCode(), endpoint, ex.getResponseBodyAsString());
+            throw new IllegalStateException("M-Pesa gateway rejected request (" + ex.getStatusCode().value() + "): " + ex.getResponseBodyAsString(), ex);
+        } catch (RestClientException ex) {
+            log.error("Daraja network error at {}: {}", endpoint, ex.getMessage());
+            throw new IllegalStateException("Unable to reach M-Pesa gateway: " + ex.getMessage(), ex);
+        }
     }
-
-    //Converts 07XXXXXXXX, +2547XXXXXXXX, or 01XXXXXXXX into 2547XXXXXXXX / 2541XXXXXXXX.
     private String normalizePhoneNumber(String rawPhone) {
         String digits = rawPhone.replaceAll("[^0-9]", "");
         if (digits.startsWith("0") && digits.length() == 10) {
@@ -260,4 +324,3 @@ public class MpesaGatewayAdapter  implements PaymentGateway {
                 .build();
     }
 }
-

@@ -208,7 +208,7 @@ public class MpesaGatewayAdapter  implements PaymentGateway {
             return mapToResponse(tx, "NONE", tx.getFailureReason() != null ? tx.getFailureReason() : "Retrieved finalized status from ledger");
         }
         var mpesa = properties.getMpesa();
-// <--- ADDED: Active STK Push Query (/mpesa/stkpushquery/v1/query) to recover lost/delayed callbacks
+//Active STK Push Query (/mpesa/stkpushquery/v1/query) to recover lost/delayed callbacks
         if (tx.getType() == TransactionType.STK_PUSH && tx.getProviderCheckoutId() != null) {
             String timestamp = securityUtil.generateTimestamp();
             String password = securityUtil.generateStkPassword(mpesa.getStkShortCode(), mpesa.getStkPasskey(), timestamp);
@@ -236,11 +236,10 @@ public class MpesaGatewayAdapter  implements PaymentGateway {
                             tx.getProviderReceiptNumber(),
                             null
                     ));
-                } else if (!"null".equals(resultCode)) {
+                } else if (!"null".equals(resultCode) && !"4999".equals(resultCode)) {
                     tx.setStatus(TransactionStatus.FAILED);
                     tx.setFailureReason(resultDesc);
                     repository.save(tx);
-                    // <--- ADDED: Publish FAILED event
                     eventPublisher.publishEvent(new PaymentEvent(
                             tx.getReferenceId(),
                             tx.getProvider(),
@@ -274,7 +273,6 @@ public class MpesaGatewayAdapter  implements PaymentGateway {
                     Map.entry("Remarks", "StatusCheck"),
                     Map.entry("Occasion", "")
             );
-// <--- CHANGED: Removed /com/PaymentKit/config prefix
             postToDaraja("/mpesa/transactionstatus/v1/query", payload);
         }
         return mapToResponse(tx, "NONE", "Transaction is currently " + tx.getStatus());
@@ -284,7 +282,7 @@ public class MpesaGatewayAdapter  implements PaymentGateway {
         String token = tokenService.getAccessToken();
         String url = properties.getMpesa().getBaseUrl() + endpoint;
         log.debug("Calling Daraja endpoint: {}", url);
-        try { // <--- ADDED: Catch Daraja HTTP & network errors cleanly
+        try {
             return restClient.post()
                     .uri(url)
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
